@@ -85,6 +85,7 @@
   .screen.on{display:flex;}
 
   /* ===== チップ（上の小さい丸いラベル） ===== */
+  #other-games-slot.kyb-slot-filled{margin:2px 0 4px;}
   .topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;}
   .topbar .grp{display:flex;gap:8px;align-items:center;}
   .chip{
@@ -306,6 +307,7 @@
 
   <!-- ① ホーム -->
   <section class="screen on" id="homeScreen">
+    <div id="other-games-slot"></div>
     <div class="topbar">
       <span class="chip" id="streakChip">🔥 0日れんぞく</span>
       <span class="grp"><span class="chip">🪙 <span id="coinCount">0</span></span><button class="chip" id="menuBtn" aria-label="メニュー">⚙<span class="mlabel"> メニュー</span></button></span>
@@ -325,7 +327,7 @@
   </section>
 
   <!-- ② ゲーム中 -->
-  <section class="screen" id="gameScreen">
+  <section class="screen" id="gameScreen" data-kyuppo-play>
     <div class="topbar">
       <button class="chip" id="backBtn">← ステージ 1</button>
       <button class="chip" id="hintBtn">💡 ヒント <small style="font-size:11px;color:var(--sub);">🪙1</small></button>
@@ -510,6 +512,8 @@
 </div>
 
 <script>
+  // キュッポの一言（キットが無いときは何もしない）
+  function kyuSay(t){ try{ const k = window.KyuppoBrand; if(k && k.say && t) k.say(t); }catch(e){} }
 (function(){
   const LEVELS = {
     easy: {
@@ -1220,6 +1224,7 @@
     renderResult();
     showScreen('resultScreen');
     launchConfetti(s);
+    kyuSay(stars >= 3 ? 'ぴったり！ いい色が できたね' : stars === 2 ? 'おしい！ もう すこしで ぴったり' : 'かさねる 順番も ためしてみてね');
   }
 
   function recipeHtml(cardList){
@@ -1684,6 +1689,7 @@
   function openTutorial(){
     tutorialModal.classList.add('show');
     runDemoLoop();
+    kyuSay('カードを かさねて、おだいの色を つくろう');
   }
   function closeTutorial(){
     tutorialModal.classList.remove('show');
@@ -1694,6 +1700,12 @@
   closeTutorialBtn.addEventListener('click', closeTutorial);
   tutorialModal.addEventListener('click', (e) => { if(e.target === tutorialModal) closeTutorial(); });
 
+  // キュッポ工房キット（https://kenji111w-tech.github.io/kit/）。読めなくても何もしないだけ
+  // 一覧の「▶ チュートリアル」（?tutorial=1）から来たら、最初に あそびかた
+  const KB = window.KyuppoBrand = window.KyuppoBrand || {};
+  KB.onTutorial = () => { if(!tutorialModal.classList.contains('show')) openTutorial(); };
+  if(/[?&]tutorial=1(&|$)/.test(location.search)) window.addEventListener('load', () => { if(!KB.ready && !tutorialModal.classList.contains('show')) openTutorial(); });
+
   // テスト・確認用（画面には出ない）
   window.__iro = { get state(){ return appState; }, get target(){ return target; }, get stack(){ return stack; }, get mode(){ return mode; },
                    displayColorFrom, computeColorFrom, scoreOf, LEVELS, RULES, levelForStage };
@@ -1703,5 +1715,6 @@
   showScreen('homeScreen');
 })();
 </script>
+<script src="https://kenji111w-tech.github.io/kit/kyuppo-brand.js" defer></script>
 </body>
 </html>
