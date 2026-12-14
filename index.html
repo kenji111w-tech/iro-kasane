@@ -140,6 +140,7 @@
   .sub{text-align:center;color:var(--sub);font-weight:700;margin-top:6px;font-size:15px;}
   .homebtns{width:min(300px,100%);margin:30px auto 0;display:flex;flex-direction:column;gap:12px;}
   .homebtns .pbtn{font-size:clamp(20px, 6.4vw, 24px);}
+  .homebtns .pbtn.done{opacity:.62;}
   .homebtns .pbtn small{display:block;font-size:12px;font-weight:700;opacity:.9;margin-top:2px;}
   .tiles{display:flex;justify-content:center;gap:12px;margin-top:22px;}
   .tile{
@@ -772,15 +773,20 @@
     appState.coins -= 1; saveState(); updateCoinDisplay();
     return true;
   }
-  function todayKey(){
-    const d = new Date();
-    return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;
+  // 日付は 日本時間（端末の時刻帯に よらない）。保存の形は 前と同じ（例 2026-1-5）なので 前の記録も そのまま読める
+  function jstKey(ms){
+    const d = new Date(ms + 9 * 3600e3);
+    return `${d.getUTCFullYear()}-${d.getUTCMonth()+1}-${d.getUTCDate()}`;
   }
-  function yesterdayKey(){
-    const y = new Date();
-    y.setDate(y.getDate() - 1);
-    return `${y.getFullYear()}-${y.getMonth()+1}-${y.getDate()}`;
-  }
+  function todayKey(){ return jstKey(Date.now()); }
+  function yesterdayKey(){ return jstKey(Date.now() - 86400e3); }
+
+  // ===== きょうの1問：日本時間の日付で 全員 同じお題・1日1回（点が残るのは 最初の1回） =====
+  // むずかしさの設定に よらず いつも「ふつう」（DAILY_LEVEL）。始めた時点で その日の1回は 使ったことになる。
+  // 記録は localStorage['irokasane_daily'] = {date:'YYYY-MM-DD'(日本時間), started, done, score, stars}
+  const DAILY_LEVEL = 'normal';
+  const KD = window.KyuDaily;
+  const dailySlot = KD.slot('irokasane_daily');
 
   // Sequential multiply compositing over a white background. This is the
   // physically-correct model for stacked translucent color filters (why
@@ -833,26 +839,16 @@
     return picked;
   }
 
-  function mulberry32(a){
-    return function(){
-      a |= 0; a = a + 0x6D2B79F5 | 0;
-      let t = Math.imul(a ^ a>>>15, 1 | a);
-      t = t + Math.imul(t ^ t>>>7, 61 | t) ^ t;
-      return ((t ^ t>>>14) >>> 0) / 4294967296;
-    };
-  }
-  function pickDailyCards(){
-    let h = 0;
-    const key = todayKey();
-    for(let i=0;i<key.length;i++){ h = (h*31 + key.charCodeAt(i)) >>> 0; }
-    const rand = mulberry32(h);
-    const ids = CARDS.map(c => c.id);
+  function pickDailyCards(date){
+    const L = LEVELS[DAILY_LEVEL];
+    const rand = KD.rng(KD.hash('iro-kasane-daily-' + (date || KD.jstDate())));
+    const ids = L.cards.map(c => c.id);
     for(let i=ids.length-1;i>0;i--){
       const j = Math.floor(rand()*(i+1));
       [ids[i], ids[j]] = [ids[j], ids[i]];
     }
-    const picked = ids.slice(0, LEVELS[currentLevel].layerCount);
-    if(rand() < (LEVELS[currentLevel].dupChance ?? 0.3)){
+    const picked = ids.slice(0, L.layerCount);
+    if(rand() < (L.dupChance ?? 0.3)){
       const from = Math.floor(rand()*picked.length);
       const to = Math.floor(rand()*picked.length);
       picked[to] = picked[from];
@@ -932,9 +928,13 @@
     const streak = (appState.dailyDoneDate === todayKey() || appState.dailyDoneDate === yesterdayKey()) ? (appState.dailyStreak || 0) : 0;
     $('streakChip').textContent = `🔥 ${streak}日れんぞく`;
     $('stageBtn').innerHTML = `▶ ステージ ${appState.stage}<small>${LEVELS[levelForStage(appState.stage)].label}</small>`;
-    $('dailyModeBtn').innerHTML = appState.dailyDoneDate === todayKey()
-      ? `📅 きょうの1問<small>✓ クリアずみ（もう一度あそべます）</small>`
-      : `📅 きょうの1問<small>🪙 +${RULES.dailyCoins}</small>`;
+    const dr = dailySlot.today();
+    $('dailyModeBtn').classList.toggle('done', !!(dr && dr.started));
+    $('dailyModeBtn').innerHTML = dr && dr.done
+      ? `📅 きょうの1問<small>✓ きょうの記録 ${dr.score}点・また あした</small>`
+      : dr && dr.started
+      ? `📅 きょうの1問<small>きょうは もう あそんだ・また あした</small>`
+      : `📅 きょうの1問<small>みんな同じ・1日1回・🪙 +${RULES.dailyCoins}</small>`;
   }
   function goHome(){
     if(mode === 'lab') mode = 'stage';
@@ -953,9 +953,17 @@
     maybeTutorial();
   }
   function startDaily(){
+    const dr = dailySlot.today();
+    if(dr && dr.started){
+      toast(dr.done ? `きょうの1問は ${dr.score}点。また あした！` : 'きょうの1問は もう あそんだよ。また あした！');
+      refreshHome();
+      return;
+    }
+    const date = KD.jstDate();
+    dailySlot.start({ level: DAILY_LEVEL });
     mode = 'daily';
-    useLevel(appState.level);
-    newRound(pickDailyCards());
+    useLevel(DAILY_LEVEL);
+    newRound(pickDailyCards(date));
     maybeTutorial();
   }
   function startFree(key){
@@ -1170,6 +1178,10 @@
       }
     }
 
+    if(mode === 'daily'){
+      dailySlot.finish({ score: s, stars: stars });
+      extras.push('📅 きょうの1問は みんな同じ お題・1日1回。また あした！');
+    }
     if(mode === 'daily' && appState.dailyDoneDate !== todayKey()){
       appState.dailyStreak = (appState.dailyDoneDate === yesterdayKey()) ? (appState.dailyStreak || 0) + 1 : 1;
       appState.dailyDoneDate = todayKey();
@@ -1265,6 +1277,7 @@
     $('resExtra').innerHTML = r.extras.map(t => `<div class="note">${t}</div>`).join('');
     shareBtn.textContent = '結果を コピー';
     $('nextBtn').textContent = mode === 'daily' ? '🏠 ホームへ' : (mode === 'parent' ? '👫 つぎの もんだいを つくる' : 'つぎへ ▶');
+    retryBtn.style.display = mode === 'daily' ? 'none' : '';   // きょうの1問は 1日1回（やり直しなし）
   }
 
   function launchConfetti(s){
@@ -1287,6 +1300,7 @@
   }
 
   function retrySame(){
+    if(mode === 'daily') return;
     // 同じお題を最初から（ヒントはそのまま）
     stack = [];
     checked = false;
@@ -1735,7 +1749,8 @@
 
   // テスト・確認用（画面には出ない）
   window.__iro = { get state(){ return appState; }, get target(){ return target; }, get stack(){ return stack; }, get mode(){ return mode; },
-                   displayColorFrom, computeColorFrom, scoreOf, LEVELS, RULES, levelForStage, makeCard };
+                   displayColorFrom, computeColorFrom, scoreOf, LEVELS, RULES, levelForStage, makeCard,
+                   pickDailyCards, DAILY_LEVEL, dailySlot };
 
   useLevel(levelForStage(appState.stage));
   refreshHome();
