@@ -122,6 +122,8 @@
   .pbtn.small{font-size:16px;padding:12px 10px;border-radius:18px;}
   .btnrow{display:flex;gap:10px;}
   .btnrow > *{flex:1;}
+  /* 結果を画像で保存（まん中に 小さく。右下の刻印と 重ならない） */
+  .pbtn.white.cardbtn{width:auto;display:block;margin:12px auto 4px;padding:10px 18px;font-size:14px;}
 
   /* ===== ホーム ===== */
   .logo{position:relative;width:230px;height:172px;margin:44px auto 0;}
@@ -368,6 +370,7 @@
     <div class="box" id="resRecipe"></div>
     <div class="box" id="resZukan" style="display:none;"></div>
     <div class="extra" id="resExtra"></div>
+    <button class="pbtn white cardbtn" id="cardBtn">🖼 結果を画像で保存</button>
     <div class="spacer"></div>
     <div class="resbtns">
       <button class="pbtn blue" id="nextBtn">つぎへ ▶</button>
@@ -511,6 +514,7 @@
   <div class="dt-name" id="dtName"></div>
 </div>
 
+<script src="js/kyu-daily.js"></script>
 <script>
   // キュッポの一言（キットが無いときは何もしない）
   function kyuSay(t){ try{ const k = window.KyuppoBrand; if(k && k.say && t) k.say(t); }catch(e){} }
@@ -1219,6 +1223,7 @@
     }
 
     lastResult = { s, stars, head, msg, cls, extras, zukanHtml, yourRgb, coinsBefore, coinsAfter: appState.coins, newZukan,
+                   targetRgb: target.rgb, modeLabel: modeLabel(), cards: stack.length,
                    shareText: buildShareText(round, s, stack.length) };
     round += 1;
     renderResult();
@@ -1303,6 +1308,28 @@
   $('nextBtn').addEventListener('click', goNext);
   $('resModeChip').addEventListener('click', goHome);
   retryBtn.addEventListener('click', retrySame);
+  // ===== 結果を画像で保存（js/kyu-daily.js。ゲームの中だけで完結。共有できれば共有・できなければダウンロード） =====
+  function makeCard(){
+    const r = lastResult, KD = window.KyuDaily;
+    if(!r || !KD) return null;
+    const yours = r.yourRgb, tgt = r.targetRgb;
+    return KD.card({
+      game: 'いろかさね', mode: r.modeLabel, date: KD.jstDate(), score: r.s, unit: '点', stars: r.stars, starMax: 3,
+      lines: [r.head, `カード ${r.cards}まい`], lineMax: 330,
+      art: (g, W, H) => {
+        const dot = (x, y, rgb, label) => {
+          g.beginPath(); g.arc(x, y, 84, 0, Math.PI * 2); g.fillStyle = rgbCss(rgb); g.fill();
+          g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke();
+          g.fillStyle = '#5A4A6E'; g.font = '800 26px sans-serif'; g.textAlign = 'center'; g.fillText(label, x, y + 120); g.textAlign = 'left';
+        };
+        dot(W - 290, 640, tgt, 'おだい'); dot(W - 110, 640, yours, 'あなた');
+      }
+    });
+  }
+  $('cardBtn').addEventListener('click', () => {
+    const c = makeCard(); if(!c) return;
+    window.KyuDaily.save(c, `iro-kasane-${window.KyuDaily.jstDate()}-${lastResult.s}.png`, 'いろかさね', `いろかさね ${lastResult.s}点`);
+  });
   shareBtn.addEventListener('click', async () => {
     if(!lastResult) return;
     const ok = await copyShareText(lastResult.shareText);
@@ -1708,7 +1735,7 @@
 
   // テスト・確認用（画面には出ない）
   window.__iro = { get state(){ return appState; }, get target(){ return target; }, get stack(){ return stack; }, get mode(){ return mode; },
-                   displayColorFrom, computeColorFrom, scoreOf, LEVELS, RULES, levelForStage };
+                   displayColorFrom, computeColorFrom, scoreOf, LEVELS, RULES, levelForStage, makeCard };
 
   useLevel(levelForStage(appState.stage));
   refreshHome();
